@@ -7,6 +7,7 @@ import android.view.View;
 import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.ListView;
+import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -16,6 +17,10 @@ public class MainActivity extends AppCompatActivity implements NoteAdapter.OnNot
 
     private ListView noteListView;
     private Button newNoteButton;
+    private Button trashButton;
+
+    private NoteAdapter adapter;
+    private DatabaseHelper databaseHelper;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -24,16 +29,15 @@ public class MainActivity extends AppCompatActivity implements NoteAdapter.OnNot
 
         noteListView = findViewById(R.id.noteListView);
         newNoteButton = findViewById(R.id.newNoteButton);
+        trashButton = findViewById(R.id.trashButton);
 
-        // Initialize DatabaseHelper and fetch notes from SQLite database
-        final DatabaseHelper databaseHelper = new DatabaseHelper(this);
-        final List<Note> notes = fetchNotesFromDatabase(databaseHelper);
+        databaseHelper = new DatabaseHelper(this);
 
-        // Set up NoteAdapter for the ListView with this as the OnNoteClickListener
-        final NoteAdapter adapter = new NoteAdapter(this, notes, this);
+        // Charger les notes depuis la base de données
+        List<Note> notes = fetchNotesFromDatabase();
+        adapter = new NoteAdapter(this, notes, this);
         noteListView.setAdapter(adapter);
 
-        // Set click listener for creating a new note
         newNoteButton.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -42,57 +46,65 @@ public class MainActivity extends AppCompatActivity implements NoteAdapter.OnNot
             }
         });
 
-        // Set long click listener for deleting a note
+        trashButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                Intent intent = new Intent(MainActivity.this, TrashActivity.class);
+                startActivity(intent);
+            }
+        });
+
         noteListView.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
             @Override
             public boolean onItemLongClick(AdapterView<?> adapterView, View view, int position, long id) {
-                showDeleteDialog(adapter, position);
+                showDeleteDialog(position);
                 return true;
             }
         });
     }
 
-    private List<Note> fetchNotesFromDatabase(DatabaseHelper databaseHelper) {
+    private List<Note> fetchNotesFromDatabase() {
         return databaseHelper.getAllNotes();
     }
 
-    private void showDeleteDialog(final NoteAdapter adapter, final int position) {
+    private void showDeleteDialog(final int position) {
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         builder.setMessage("Are you sure you want to delete this note?")
-                .setPositiveButton("Delete", new DialogInterface.OnClickListener() {
+                .setPositiveButton("Move to Trash", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialogInterface, int i) {
                         Note noteToDelete = adapter.getItem(position);
-                        deleteNoteFromDatabase(noteToDelete.getId());
-                        adapter.remove(noteToDelete);
-                        adapter.notifyDataSetChanged();
-                        // Inform the user that the note has been deleted
-                        showToast("Note deleted");
+                        boolean moved = databaseHelper.moveNoteToTrash(noteToDelete.getId());
+                        if (moved) {
+                            adapter.remove(noteToDelete);
+                            adapter.notifyDataSetChanged();
+                            showToast("Note moved to trash");
+                        } else {
+                            showToast("Error moving note to trash");
+                        }
                     }
                 })
-                .setNegativeButton("Cancel", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i) {
-                        // User canceled the operation
-                    }
-                })
+                .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void deleteNoteFromDatabase(long noteId) {
-        DatabaseHelper databaseHelper = new DatabaseHelper(this);
-        databaseHelper.deleteNoteById(noteId);
-    }
-
     private void showToast(String message) {
-        // Display a toast message (implement this method based on your preferences)
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
     @Override
     public void onNoteClick(Note note) {
-        // Handle note click (open NoteDetailActivity for editing)
         Intent intent = new Intent(MainActivity.this, NoteDetailActivity.class);
         intent.putExtra("noteId", note.getId());
         startActivity(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Refresh notes when coming back from NoteDetail or Trash
+        adapter.clear();
+        adapter.addAll(fetchNotesFromDatabase());
+        adapter.notifyDataSetChanged();
     }
 }
